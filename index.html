@@ -292,9 +292,27 @@
     .menu .btn { width: 100%; flex: none; cursor: pointer; font-family: inherit; border: 0; padding: 17px 16px; font-size: 17px; }
     .menu .btn-outline { border: 1.5px solid var(--navy); }
     .btn-wa { background: #1fa855; color: #fff; box-shadow: 0 4px 10px rgba(31,168,85,0.25); }
+    .tabbar { display: flex; gap: 6px; padding: 10px 12px; background: #fff; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+    .tabbar .tab { flex: 1; text-align: center; padding: 10px 4px; font-size: 13px; font-weight: 600; line-height: 1.25; border-radius: 10px; border: 1.5px solid var(--line); background: #fff; color: var(--navy); text-decoration: none; font-family: inherit; cursor: pointer; }
+    .tabbar .tab.active { background: var(--navy); color: #fff; border-color: var(--navy); }
+    .tabbar .tab-wa { color: #1fa855; border-color: #1fa855; }
+    .cp { text-align: center; padding: 8px 0 4px; }
+    .cp-avatar { width: 112px; height: 112px; border-radius: 50%; margin: 6px auto 14px; border: 3px solid var(--navy); overflow: hidden; background: #fff; box-shadow: 0 4px 12px rgba(15,39,71,0.18); }
+    .cp-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .cp-initials { display: flex; align-items: center; justify-content: center; background: var(--navy); color: #fff; font-size: 38px; font-weight: 700; letter-spacing: 1px; }
+    .cp-name { font-size: 24px; font-weight: 700; color: var(--navy); overflow-wrap: anywhere; }
+    .cp-company { font-size: 15px; color: var(--ink); margin-top: 4px; white-space: pre-line; overflow-wrap: anywhere; }
+    .cp-note { font-size: 13.5px; color: var(--muted); margin-top: 4px; line-height: 1.5; white-space: pre-line; }
+    .cp-details { margin: 20px 0 4px; padding-top: 14px; border-top: 1px solid var(--line); display: flex; flex-direction: column; }
+    .cp-row { display: block; padding: 9px 6px; font-size: 16px; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; white-space: pre-line; }
+    a.cp-row { color: var(--navy); }
+    .cp-save { margin-top: 22px; }
+    .cp-save .btn { width: 100%; flex: none; cursor: pointer; font-family: inherit; border: 0; padding: 16px; font-size: 17px; }
   </style>
 </head>
 <body>
+
+  <nav id="tabBar" class="tabbar hidden"></nav>
 
   <header class="header">
     <h1 class="brand">A.S.M Agencies</h1>
@@ -302,10 +320,12 @@
   </header>
 
   <main class="main">
-    <p id="intro" class="intro">Choose a shade card or visit us.</p>
-    <div id="contactMenu"></div>
-    <div id="buttonList" class="btn-list"></div>
-    <div id="footerActions" class="footer-actions hidden"></div>
+    <div id="contactPanel" class="hidden"></div>
+    <div id="cardsPanel">
+      <p id="intro" class="intro">Choose a shade card or visit us.</p>
+      <div id="buttonList" class="btn-list"></div>
+      <div id="footerActions" class="footer-actions hidden"></div>
+    </div>
   </main>
 
   <footer class="footer">
@@ -535,58 +555,162 @@
       return b;
     }
 
+    /* ---------- ID card module: visiting card + tabs (independent) ---------- */
+    let activeTab = "cards";
+    let idContact = null;
+
     function showsNippon(c) { return c.nippon !== false; }
 
-    function cardsUrl(c) { return location.pathname + "?id=" + encodeURIComponent(c.id) + "&page=cards"; }
+    function whatsappUrl(c) {
+      const msg = c.waMessage || ("Hello " + c.name);
+      return "https://wa.me/" + phoneDigits(c.number1) + "?text=" + encodeURIComponent(msg);
+    }
 
-    function renderContactMenu(c) {
-      const box = document.getElementById("contactMenu");
+    function fixUrl(u) {
+      u = String(u || "").trim().replace(/\s+/g, "");
+      if (!u) return "";
+      return /^[a-z][a-z0-9+.-]*:/i.test(u) ? u : "https://" + u;
+    }
+
+    function initialsOf(name) {
+      const w = String(name || "").trim().split(/\s+/).filter(Boolean);
+      const first = function (t) { return Array.from(t || "")[0] || ""; };
+      return (first(w[0]) + (w.length > 1 ? first(w[1]) : "")).toUpperCase();
+    }
+
+    function setVisible(sel, show) {
+      const e = document.querySelector(sel);
+      if (e) e.classList.toggle("hidden", !show);
+    }
+
+    function buildAvatar(c) {
+      const wrap = document.createElement("div");
+      wrap.className = "cp-avatar";
+      function badge() { wrap.className = "cp-avatar cp-initials"; wrap.textContent = initialsOf(c.name); }
+      if (c.photo) {
+        const img = document.createElement("img");
+        img.alt = c.name || "";
+        img.onerror = badge;                /* photo missing/broken = initials badge */
+        img.src = c.photo;
+        wrap.appendChild(img);
+      } else {
+        badge();
+      }
+      return wrap;
+    }
+
+    function detailRow(text, href) {
+      const el = document.createElement(href ? "a" : "div");
+      el.className = "cp-row";
+      if (href) {
+        el.href = href;
+        if (/^https?:/i.test(href)) { el.target = "_blank"; el.rel = "noopener"; }
+      }
+      el.textContent = text;
+      return el;
+    }
+
+    function buildDetails(c) {
+      const box = document.createElement("div");
+      box.className = "cp-details";
+      if (c.number1) box.appendChild(detailRow("📞 " + c.number1, "tel:+" + phoneDigits(c.number1)));
+      if (c.number2) box.appendChild(detailRow("📞 " + c.number2, "tel:+" + phoneDigits(c.number2)));
+      if (c.email) box.appendChild(detailRow("✉ " + c.email, "mailto:" + c.email));
+      if (c.address) box.appendChild(detailRow("📍 " + c.address, ""));
+      if (fixUrl(c.web)) box.appendChild(detailRow("🌐 Website", fixUrl(c.web)));
+      if (fixUrl(c.google)) box.appendChild(detailRow("🗺 Google Map", fixUrl(c.google)));
+      [["link1Url", "link1Label"], ["link2Url", "link2Label"], ["link3Url", "link3Label"]].forEach(function (k) {
+        const u = fixUrl(c[k[0]]);
+        if (u) box.appendChild(detailRow("🔗 " + (String(c[k[1]] || "").trim() || "Link"), u));
+      });
+      return box.childNodes.length ? box : null;
+    }
+
+    function renderContactPanel(c) {
+      const box = document.getElementById("contactPanel");
+      box.innerHTML = "";
+      const cp = document.createElement("div");
+      cp.className = "cp";
+      cp.appendChild(buildAvatar(c));
+      const name = document.createElement("div");
+      name.className = "cp-name";
+      name.textContent = c.name || "";
+      cp.appendChild(name);
+      if (c.company) {
+        const co = document.createElement("div");
+        co.className = "cp-company";
+        co.textContent = c.company;
+        cp.appendChild(co);
+      }
       if (c.note) {
-        const sv = document.createElement("div");
-        sv.className = "services";
-        sv.textContent = c.note;
-        box.appendChild(sv);
+        const nt = document.createElement("div");
+        nt.className = "cp-note";
+        nt.textContent = c.note;
+        cp.appendChild(nt);
       }
-      const menu = document.createElement("div");
-      menu.className = "menu";
-      menu.appendChild(makeButton("💾 Save Contact", "btn btn-primary", function () { downloadVcf(c); showSaveHint(); }));
-      if (showsNippon(c)) menu.appendChild(createLink("🎨 Nippon Colour Cards", cardsUrl(c), "btn btn-outline", false));
-      if (c.number1) {
-        const msg = c.waMessage || ("Hello " + c.name);
-        const wa = "https://wa.me/" + phoneDigits(c.number1) + "?text=" + encodeURIComponent(msg);
-        menu.appendChild(createLink("💬 WhatsApp Chat", wa, "btn btn-wa", false));
-      }
+      const d = buildDetails(c);
+      if (d) cp.appendChild(d);
+      const save = document.createElement("div");
+      save.className = "cp-save";
+      save.appendChild(makeButton("💾 Save Contact", "btn btn-primary", function () { downloadVcf(c); showSaveHint(); }));
+      cp.appendChild(save);
       const hint = document.createElement("div");
       hint.id = "saveHint";
       hint.className = "hint hidden";
-      box.appendChild(menu);
-      box.appendChild(hint);
+      cp.appendChild(hint);
+      box.appendChild(cp);
     }
 
-    function hideEl(sel) { const e = document.querySelector(sel); if (e) e.classList.add("hidden"); }
-
-    function applyIdScreen(c) {
-      const title = c.company || c.name;
-      document.querySelector(".brand").textContent = title;
-      document.title = title.replace(/\s*\r?\n\s*/g, " - ");
-      hideEl(".tagline"); hideEl("#intro"); hideEl("#buttonList"); hideEl("#phoneLink");
-      if (!showsNippon(c)) { hideEl(".footer-name"); hideEl(".footer-role"); }
-      renderContactMenu(c);
+    function renderTabBar(c) {
+      const bar = document.getElementById("tabBar");
+      bar.innerHTML = "";
+      const items = [];
+      function tabButton(key, label) {
+        const b = makeButton(label, "tab", function () { setTab(key); });
+        b.dataset.tab = key;
+        return b;
+      }
+      items.push(tabButton("contact", "👤 Contact"));
+      if (showsNippon(c)) items.push(tabButton("cards", "🎨 Nippon Colour"));
+      if (c.number1) {
+        const a = document.createElement("a");
+        a.className = "tab tab-wa";
+        a.href = whatsappUrl(c);
+        a.target = "_blank";
+        a.rel = "noopener";
+        a.textContent = "💬 WhatsApp";
+        items.push(a);
+      }
+      if (items.length < 2) return;         /* only Contact = no menu bar */
+      items.forEach(function (it) { bar.appendChild(it); });
+      bar.classList.remove("hidden");
     }
 
-    function applyCardsScreen(c) {
-      const back = document.createElement("a");
-      back.className = "back";
-      back.href = location.pathname + "?id=" + encodeURIComponent(c.id);
-      back.textContent = "← Back";
-      document.querySelector(".main").insertBefore(back, document.querySelector(".main").firstChild);
+    function setTab(name) {
+      activeTab = name;
+      const isCards = name === "cards";
+      setVisible("#contactPanel", !isCards);
+      setVisible("#cardsPanel", isCards);
+      setVisible(".header", isCards);
+      setVisible(".footer-name", isCards);
+      setVisible(".footer-role", isCards);
+      setVisible("#phoneLink", isCards);
+      document.querySelectorAll("#tabBar .tab[data-tab]").forEach(function (t) {
+        t.classList.toggle("active", t.dataset.tab === name);
+      });
+      renderFooterActions();
+      window.scrollTo(0, 0);
     }
 
     function initContactMode() {
       const c = findContact(getContactId());
-      if (!c) return;                       /* no ID / unknown ID = old page as it is */
+      if (!c) return;                       /* no ID / unknown ID = general page as it is */
+      idContact = c;
+      document.title = String(c.company || c.name || "").replace(/\s*\r?\n\s*/g, " - ");
+      renderContactPanel(c);
+      renderTabBar(c);
       const page = new URLSearchParams(location.search).get("page");
-      if (page === "cards" && showsNippon(c)) applyCardsScreen(c); else applyIdScreen(c);
+      setTab(page === "cards" && showsNippon(c) ? "cards" : "contact");
     }
 
     /* ---------- Install + WhatsApp share row, below Google button (Nippon Colour Cards screens only) ---------- */
@@ -598,11 +722,9 @@
       return (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || window.navigator.standalone === true;
     }
 
-    /* Cards screen = general page (no/unknown ID) OR ID's "Nippon Colour Cards" page. Never the ID menu screen. */
+    /* Cards screen = general page (no/unknown ID) OR the ID card's "Nippon Colour" tab. Never the Contact tab. */
     function isCardsScreen() {
-      const c = findContact(getContactId());
-      if (!c) return true;
-      return new URLSearchParams(location.search).get("page") === "cards" && showsNippon(c);
+      return !idContact || activeTab === "cards";
     }
 
     function canInstall() {
@@ -633,7 +755,8 @@
 
     function renderFooterActions() {
       const box = document.getElementById("footerActions");
-      if (!box || !isCardsScreen()) return;
+      if (!box) return;
+      if (!isCardsScreen()) { box.classList.add("hidden"); return; }
       box.innerHTML = "";
       const row = document.createElement("div");
       row.className = "footer-actions-row";
