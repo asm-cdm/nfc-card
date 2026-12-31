@@ -559,7 +559,8 @@
     let activeTab = "cards";
     let idContact = null;
 
-    function showsNippon(c) { return c.nippon !== false; }
+    function showsNippon(c) { return c.nippon !== false; }          /* missing = on (old contacts) */
+    function showsWhatsApp(c) { return c.whatsapp !== false && !!c.number1; }   /* missing = on (old contacts) */
 
     function whatsappUrl(c) {
       const msg = c.waMessage || ("Hello " + c.name);
@@ -672,7 +673,7 @@
       }
       items.push(tabButton("contact", "👤 Contact"));
       if (showsNippon(c)) items.push(tabButton("cards", "🎨 Nippon Colour"));
-      if (c.number1) {
+      if (showsWhatsApp(c)) {
         const a = document.createElement("a");
         a.className = "tab tab-wa";
         a.href = whatsappUrl(c);
